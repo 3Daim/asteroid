@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toy Commander Style 3D Flight</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+        }
+        canvas {
+            display: block;
+        }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none; /* Allows mouse events to pass through to the canvas */
+        }
+        #crosshair::before, #crosshair::after, #crosshair-circle {
+            content: '';
+            position: absolute;
+            background-color: white;
+            transform: translate(-50%, -50%);
+        }
+        #crosshair::before {
+            width: 2px;
+            height: 16px;
+            top: 50%;
+            left: 50%;
+        }
+        #crosshair::after {
+            width: 16px;
+            height: 2px;
+            top: 50%;
+            left: 50%;
+        }
+        #crosshair-circle {
+            width: 64px;
+            height: 64px;
+            border: 2px solid white;
+            border-radius: 50%;
+            background-color: transparent;
+        }
+    </style>
+</head>
+<body>
+    <div id="crosshair">
+        <div id="crosshair-circle"></div>
+    </div>
+
+    <!-- Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19.1/dist/lil-gui.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
+
+    <script>
+        window.onload = function () {
+            // --- Scene Setup ---
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            const renderer = new THREE.WebGLRenderer();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // --- Cannon.js Physics World ---
+            const world = new CANNON.World();
+            world.gravity.set(0, 0, 0); // No gravity, we are in space
+            world.broadphase = new CANNON.NaiveBroadphase();
+            world.solver.iterations = 10;
+
+            // --- Game Objects ---
+            
+            // Player Plane (Three.js Mesh)
+            let planeMesh;
+            const loader = new THREE.ColladaLoader();
+            const textureLoader = new THREE.TextureLoader();
+
+            const modelUrl = 'path/to/pl0101.dae';
+            const texturePaths = {
+                'pl0101_0': 'path/to/pl0101_0.png',
+                'pl0101_0_spec': 'path/to/pl0101_0_spec.png',
+                'pl0101_1_normal': 'path/to/pl0101_1_normal.png',
+                'pl0101_2': 'path/to/pl0101_2.png',
+                'pl0101_3': 'path/to/pl0101_3.png',
+                'pl0101_4': 'path/to/pl0101_4.png',
+                'pl0101_4_spec': 'path/to/pl0101_4_spec.png',
+                'pl0101_5': 'path/to/pl0101_5.png',
+                'pl0101_6': 'path/to/pl0101_6.png',
+                'pl0101_7': 'path/to/pl0101_7.png',
+            };
+            
+            loader.load(modelUrl, (collada) => {
+                planeMesh = collada.scene;
+                planeMesh.scale.set(0.1, 0.1, 0.1); 
+                
+                // Adjust model's orientation
+                planeMesh.rotateX(Math.PI / 2);
+                planeMesh.rotateY(Math.PI);
+                
+                // Apply textures to the model's materials
+                planeMesh.traverse((child) => {
+                    if (child.isMesh && child.material) {
+                        if (child.material.map && texturePaths[child.material.map.name]) {
+                            child.material.map = textureLoader.load(texturePaths[child.material.map.name]);
+                        }
+                        if (child.material.normalMap && texturePaths[child.material.normalMap.name]) {
+                            child.material.normalMap = textureLoader.load(texturePaths[child.material.normalMap.name]);
+                        }
+                        if (child.material.specularMap && texturePaths[child.material.specularMap.name]) {
+                            child.material.specularMap = textureLoader.load(texturePaths[child.material.specularMap.name]);
+                        }
+                    }
+                });
+                scene.add(planeMesh);
+            });
+
+            // Player Plane (Cannon.js Body)
+            const planeShape = new CANNON.Box(new CANNON.Vec3(0.5, 0.5, 1));
+            const planeBody = new CANNON.Body({ mass: 1, position: new CANNON.Vec3(0, 0, 0) });
+            planeBody.addShape(planeShape);
+            world.add(planeBody);
+
+            // Star Particles
+            const starCount = 5000;
+            const starGeometry = new THREE.BufferGeometry();
+            const starVertices = [];
+            const starColors = [];
+            for (let i = 0; i < starCount; i++) {
+                // Random position within a large cube
+                starVertices.push(
+                    (Math.random() - 0.5) * 2000,
+                    (Math.random() - 0.5) * 2000,
+                    (Math.random() - 0.5) * 2000
+                );
+                // White color
+                starColors.push(1.0, 1.0, 1.0);
+            }
+            starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+            starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+            const starMaterial = new THREE.PointsMaterial({ size: 1, vertexColors: true });
+            const stars = new THREE.Points(starGeometry, starMaterial);
+            scene.add(stars);
+
+            // Camera position
+            camera.position.z = 10;
+            camera.position.y = 0;
+            camera.position.x = 0;
+
+            // --- GUI ---
+            const gui = new lil.GUI();
+            const guiControls = {
+                coneDistance: 2,
+                shipSpeed: 5,
+                crosshairSpeed: 5,
+                starSpeed: 1,
+                starStrafeSpeed: 0.5
+            };
+            gui.add(guiControls, 'coneDistance', 1, 10);
+            gui.add(guiControls, 'shipSpeed', 1, 50);
+            gui.add(guiControls, 'crosshairSpeed', 1, 20);
+            gui.add(guiControls, 'starSpeed', 0.5, 2);
+            gui.add(guiControls, 'starStrafeSpeed', 0.1, 1);
+
+            // --- Controls ---
+            const crosshairDiv = document.getElementById('crosshair');
+            let crosshairX = 0, crosshairY = 0;
+            let keys = {};
+
+            document.addEventListener('keydown', (event) => {
+                keys[event.key] = true;
+            });
+            document.addEventListener('keyup', (event) => {
+                keys[event.key] = false;
+            });
+
+            // --- Animation Loop ---
+            const clock = new THREE.Clock();
+            function animate() {
+                requestAnimationFrame(animate);
+
+                // Update physics world
+                const delta = clock.getDelta();
+                world.step(1 / 60, delta, 3);
+
+                // Update crosshair position
+                let moveX = 0, moveY = 0;
+                if (keys['ArrowUp']) moveY -= guiControls.crosshairSpeed;
+                if (keys['ArrowDown']) moveY += guiControls.crosshairSpeed;
+                if (keys['ArrowLeft']) moveX -= guiControls.crosshairSpeed;
+                if (keys['ArrowRight']) moveX += guiControls.crosshairSpeed;
+
+                // Drift back to center if no keys are held
+                const driftFactor = 0.2;
+                if (moveX === 0 && Math.abs(crosshairX) > 1) {
+                    crosshairX -= Math.sign(crosshairX) * guiControls.crosshairSpeed * driftFactor;
+                }
+                if (moveY === 0 && Math.abs(crosshairY) > 1) {
+                    crosshairY -= Math.sign(crosshairY) * guiControls.crosshairSpeed * driftFactor;
+                }
+                
+                crosshairX += moveX;
+                crosshairY += moveY;
+                
+                // Clamp crosshair to screen boundaries
+                const maxCrosshairX = window.innerWidth / 2;
+                const maxCrosshairY = window.innerHeight / 2;
+                crosshairX = Math.max(-maxCrosshairX, Math.min(maxCrosshairX, crosshairX));
+                crosshairY = Math.max(-maxCrosshairY, Math.min(maxCrosshairY, crosshairY));
+
+                crosshairDiv.style.left = `calc(50% + ${crosshairX}px)`;
+                crosshairDiv.style.top = `calc(50% + ${crosshairY}px)`;
+                
+                // --- Ship Movement Logic ---
+                let shipMoveX = 0, shipMoveY = 0;
+                if (keys['w']) shipMoveY += guiControls.shipSpeed;
+                if (keys['s']) shipMoveY -= guiControls.shipSpeed;
+                if (keys['a']) shipMoveX -= guiControls.shipSpeed;
+                if (keys['d']) shipMoveX += guiControls.shipSpeed;
+
+                // Update plane's position based on WASD keys
+                planeBody.position.x += shipMoveX * delta;
+                planeBody.position.y += shipMoveY * delta;
+
+                // Clamp ship's position to a large square boundary
+                const shipBoundary = 10;
+                planeBody.position.x = Math.max(-shipBoundary, Math.min(shipBoundary, planeBody.position.x));
+                planeBody.position.y = Math.max(-shipBoundary, Math.min(shipBoundary, planeBody.position.y));
+
+                // Update Three.js mesh to match Cannon.js body
+                if (planeMesh) {
+                    planeMesh.position.copy(planeBody.position);
+                
+                    // Keep the plane's Z position fixed relative to the camera
+                    planeMesh.position.z = camera.position.z - guiControls.coneDistance;
+                    planeBody.position.z = camera.position.z - guiControls.coneDistance;
+
+                    // Rotate the plane to face the direction of the crosshair
+                    const lookAtTarget = new THREE.Vector3();
+                    // Set the target's Z position to a large negative number to represent distance
+                    lookAtTarget.z = -100; 
+                    // Convert screen coordinates to normalized device coordinates
+                    const normalizedX = (crosshairX / window.innerWidth) * 2;
+                    const normalizedY = (-crosshairY / window.innerHeight) * 2;
+                    // Unproject the screen coordinates to a world position
+                    lookAtTarget.set(normalizedX, normalizedY, 0.5).unproject(camera);
+                    planeMesh.lookAt(lookAtTarget);
+                }
+
+                // Move stars to create a sense of movement
+                const positions = stars.geometry.attributes.position.array;
+                const starSpeed = guiControls.starSpeed;
+                const starStrafeSpeed = guiControls.starStrafeSpeed;
+
+                const crosshairNormalizedX = crosshairX / maxCrosshairX;
+                const crosshairNormalizedY = crosshairY / maxCrosshairY;
+
+                for (let i = 0; i < positions.length; i += 3) {
+                    // Move stars to simulate traveling forward
+                    positions[i + 2] += starSpeed;
+                    
+                    // Move stars to simulate strafing based on crosshair position
+                    positions[i] -= crosshairNormalizedX * starStrafeSpeed;
+                    positions[i + 1] += crosshairNormalizedY * starStrafeSpeed;
+                    
+                    // Wrap stars that move out of view
+                    if (positions[i + 2] > 1000) {
+                        positions[i + 2] -= 2000;
+                    }
+                }
+                stars.geometry.attributes.position.needsUpdate = true;
+                
+                renderer.render(scene, camera);
+            }
+
+            // Handle window resizing
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        };
+    </script>
+</body>
+</html>
